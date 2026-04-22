@@ -194,8 +194,42 @@ int head_update(const ObjectID *new_commit) {
 //
 // Returns 0 on success, -1 on error.
 int commit_create(const char *message, ObjectID *commit_id_out) {
-    // TODO: Implement commit creation
-    // (See Lab Appendix for logical steps)
-    (void)message; (void)commit_id_out;
-    return -1;
+    /* 1. Build tree from the current staging area */
+    ObjectID tree_id;
+    if (tree_from_index(&tree_id) != 0) {
+        fprintf(stderr, "error: failed to build tree from index\n");
+        return -1;
+    }
+
+    /* 2. Fill the Commit struct */
+    Commit c;
+    memset(&c, 0, sizeof(c));
+    c.tree      = tree_id;
+    c.timestamp = (uint64_t)time(NULL);
+    strncpy(c.author,  pes_author(), sizeof(c.author)  - 1);
+    strncpy(c.message, message,      sizeof(c.message) - 1);
+
+    /* 3. Read current HEAD as parent (fails gracefully for first commit) */
+    ObjectID parent_id;
+    if (head_read(&parent_id) == 0) {
+        c.parent     = parent_id;
+        c.has_parent = 1;
+    } else {
+        c.has_parent = 0;
+    }
+
+    /* 4. Serialize and write the commit object */
+    void  *data;
+    size_t data_len;
+    if (commit_serialize(&c, &data, &data_len) != 0) return -1;
+
+    ObjectID commit_id;
+    int rc = object_write(OBJ_COMMIT, data, data_len, &commit_id);
+    free(data);
+    if (rc != 0) return -1;
+
+    if (commit_id_out) *commit_id_out = commit_id;
+
+    /* 5. Atomically update HEAD → branch → new commit hash */
+    return head_update(&commit_id);
 }
